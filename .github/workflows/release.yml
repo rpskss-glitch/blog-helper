@@ -1,0 +1,30 @@
+name: release
+on:
+  push:
+    branches: [main]
+    paths: ['up/latest.json']
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, hashlib, json, os, re, shutil
+          m = json.load(open('up/latest.json', encoding='utf-8'))
+          assert re.fullmatch(r'[0-9]+([.][0-9]+){1,3}', m['ver']) and re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*[.]exe', m['file'])
+          b = b''.join(open(p, 'rb').read() for p in sorted(glob.glob('up/%s_part*.bin' % m['ver'])))
+          assert len(b) == m['size'] and hashlib.sha256(b).hexdigest() == m['sha256'], 'broken upload'
+          os.makedirs('out'); open('out/' + m['file'], 'wb').write(b); open('out/BlogHelper_Setup.exe', 'wb').write(b)
+          shutil.copy('up/latest.json', 'out/latest.json'); open('ver', 'w').write(m['ver'])
+          PY
+          ver=$(cat ver)
+          gh release create "v$ver" out/* --latest --title "v$ver" --notes-file up/NOTE.txt
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git rm -q -r up; git commit -q -m "clean up v$ver"; git push
